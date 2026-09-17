@@ -39,6 +39,7 @@ func serveCmd() *cobra.Command {
 		acmeCacheDir   string
 		acmeStaging    bool
 		devMode        bool
+		behindProxy    bool
 		maxTunnels     int
 		leaseTTL       time.Duration
 		verbose        bool
@@ -59,10 +60,14 @@ func serveCmd() *cobra.Command {
 			"Encrypt automatically, using a DNS-01 challenge against Cloudflare. This\n" +
 			"needs a Cloudflare API token scoped to Zone:DNS:Edit on <domain>'s zone,\n" +
 			"read from the environment variable named by --acme-cf-token-env.\n\n" +
+			"--behind-proxy serves plain HTTP on the data port while retaining HTTPS\n" +
+			"public URLs and keeping TLS on the control port. Use this when deployed\n" +
+			"behind an SSL-terminating reverse proxy (such as dockdeploy or Nginx).\n\n" +
 			"For local development, --dev serves plain HTTP and accepts agent\n" +
 			"connections without TLS, ignoring --tls-mode.",
 		Example: "  tunnelxd serve --domain tl.codesky.tech --tls-cert origin.pem --tls-key origin.key\n" +
 			"  CF_API_TOKEN=... tunnelxd serve --domain tl.codesky.tech --tls-mode acme --acme-email you@codesky.tech\n" +
+			"  BEHIND_PROXY=true tunnelxd serve --domain tl.codesky.tech --behind-proxy\n" +
 			"  tunnelxd serve --dev --domain lvh.me --https-addr :8443",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -78,6 +83,12 @@ func serveCmd() *cobra.Command {
 			case devMode:
 				scheme = "http"
 				log.Warn("running in development mode: no TLS on either listener")
+
+			case tlsMode == "none":
+				if !behindProxy {
+					scheme = "http"
+				}
+				log.Warn("running with --tls-mode none: no TLS certificates loaded")
 
 			case tlsMode == "acme":
 				if certFile != "" || keyFile != "" {
@@ -123,12 +134,15 @@ func serveCmd() *cobra.Command {
 				}
 
 			default:
-				return fmt.Errorf("--tls-mode must be %q or %q, got %q", "file", "acme", tlsMode)
+				return fmt.Errorf("--tls-mode must be %q, %q, or %q, got %q", "file", "acme", "none", tlsMode)
 			}
 
 			publicPort, err := portFromAddr(httpsAddr)
 			if err != nil {
 				return fmt.Errorf("--https-addr: %w", err)
+			}
+			if behindProxy {
+				publicPort = 443
 			}
 
 			if err := ensureDBDir(dbPath); err != nil {
@@ -182,6 +196,10 @@ func serveCmd() *cobra.Command {
 			}
 			defer srv.Close()
 
+			if behindProxy {
+				log.Info("running behind reverse proxy: data listener serves plain HTTP, control listener preserves TLS")
+			}
+
 			ctlLn, err := net.Listen("tcp", controlAddr)
 			if err != nil {
 				return fmt.Errorf("listen on control address %s: %w", controlAddr, err)
@@ -200,7 +218,8 @@ func serveCmd() *cobra.Command {
 				// write deadline would sever them mid-flight.
 				IdleTimeout: 120 * time.Second,
 			}
-			g.Go(func() error { return listenAndServe(ctx, dataSrv, tlsCfg != nil, log, "data") })
+			useDataTLS := tlsCfg != nil && !behindProxy
+			g.Go(func() error { return listenAndServe(ctx, dataSrv, useDataTLS, log, "data") })
 
 			if httpAddr != "" {
 				redirect := &http.Server{
@@ -228,7 +247,7 @@ func serveCmd() *cobra.Command {
 	f.StringVar(&httpsAddr, "https-addr", ":443", "listen address for public tunnel traffic")
 	f.StringVar(&httpAddr, "http-addr", ":80", "listen address for the HTTP redirect (empty to disable)")
 	f.StringVar(&publicURL, "public-url", "", "base URL for public tunnels (overrides scheme/port derived from listen address)")
-	f.StringVar(&tlsMode, "tls-mode", "file", "certificate source: file (static cert/key) or acme (auto via Let's Encrypt DNS-01)")
+	f.StringVar(&tlsMode, "tls-mode", "file", "certificate source: file (static cert/key), acme (auto via Let's Encrypt DNS-01), or none")
 	f.StringVar(&certFile, "tls-cert", "", "wildcard certificate for *.<domain> (--tls-mode file)")
 	f.StringVar(&keyFile, "tls-key", "", "private key for --tls-cert (--tls-mode file)")
 	f.StringVar(&acmeEmail, "acme-email", "", "contact email for Let's Encrypt expiry notices (--tls-mode acme)")
@@ -238,6 +257,8 @@ func serveCmd() *cobra.Command {
 		"directory to store issued certificates and account keys (--tls-mode acme)")
 	f.BoolVar(&acmeStaging, "acme-staging", false,
 		"use Let's Encrypt's staging CA, for testing the DNS-01 wiring without hitting rate limits (--tls-mode acme)")
+	f.BoolVar(&behindProxy, "behind-proxy", os.Getenv("BEHIND_PROXY") == "true" || os.Getenv("BEHIND_PROXY") == "1",
+		"serve plaintext HTTP on the data listener when behind an SSL-terminating reverse proxy (e.g. dockdeploy, Nginx)")
 	f.BoolVar(&devMode, "dev", false, "serve without TLS, for local development (ignores --tls-mode)")
 	f.IntVar(&maxTunnels, "max-tunnels-per-account", 4, "concurrent tunnel limit per account (0 for unlimited)")
 	f.DurationVar(&leaseTTL, "subdomain-lease", 60*time.Second,

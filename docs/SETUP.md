@@ -532,7 +532,8 @@ When running via Docker, prefix commands with `docker exec -it tunnelxd /usr/loc
 | `--control-addr` | `:7835` | Listen address for client agent connections |
 | `--https-addr` | `:443` | Listen address for HTTPS public traffic |
 | `--http-addr` | `:80` | Listen address for HTTP &rarr; HTTPS redirects |
-| `--tls-mode` | `file` | TLS mode: `acme`, `file`, or `--dev` |
+| `--tls-mode` | `file` | TLS mode: `acme`, `file`, `none`, or `--dev` |
+| `--behind-proxy` | `false` | Serve plain HTTP on data port for SSL-terminating reverse proxies (dockdeploy, Nginx, Coolify) |
 | `--acme-email` | | Required for ACME: Email for Let's Encrypt |
 | `--acme-cf-token-env` | `CF_API_TOKEN` | Name of env var holding Cloudflare token |
 | `--acme-cache-dir` | `acme-cache` | Directory to cache issued TLS certs |
@@ -556,8 +557,11 @@ insecure: false    # Skip TLS certificate validation (dev only)
 ## 12. Troubleshooting & Common Pitfalls
 
 ### 1. `Client sent an HTTP request to an HTTPS server`
-- **Cause**: Trying to access `http://domain:8443` or `http://domain:443` with plain HTTP instead of HTTPS, or Nginx is using `proxy_pass http://` to the HTTPS port `8443`.
-- **Fix**: Ensure Nginx uses the **stream module** (`deploy/nginx-tunnelx-stream.conf`) for port 443 so raw TLS passes through, and use `http://` only on port 80.
+- **Cause**: An unencrypted HTTP request was sent to `tunnelxd`'s data listener (e.g. port 8443) which was configured to expect TLS connections. This commonly happens when a reverse proxy like **dockdeploy**, **Coolify**, or **Nginx** terminates SSL on port 443 and proxies plaintext HTTP (`proxy_pass http://127.0.0.1:8443;`).
+- **Fix (Option A - When behind an SSL reverse proxy like dockdeploy)**:
+  Set `BEHIND_PROXY=true` in your environment or pass `--behind-proxy` to `tunnelxd serve`. This makes `tunnelxd` accept plaintext HTTP on the data port while retaining `https://` for public URLs and keeping TLS on the agent control port (`:7835`).
+- **Fix (Option B - Using Nginx Stream passthrough)**:
+  Ensure Nginx uses the **stream module** (`deploy/nginx-tunnelx-stream.conf`) on port 443 so raw encrypted TLS passes directly to `tunnelxd` without Nginx terminating SSL.
 
 ### 2. Nginx error: `unknown directive "stream"`
 - **Cause**: The Nginx stream module is not loaded.
