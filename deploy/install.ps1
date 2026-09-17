@@ -15,14 +15,27 @@ if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
 Write-Host "=> Installing TunnelX CLI for windows-$Arch..." -ForegroundColor Cyan
 
 # 2. Determine Version
-$Version = "v1.0.0"
+$Version = "v1.1.0"
 try {
-    $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
-    if ($Release.tag_name) {
-        $Version = $Release.tag_name
+    $req = [System.Net.WebRequest]::Create("https://github.com/$Repo/releases/latest")
+    $req.AllowAutoRedirect = $false
+    $req.Timeout = 5000
+    $resp = $req.GetResponse()
+    $loc = $resp.GetResponseHeader("Location")
+    $resp.Close()
+    if ($loc) {
+        $tag = $loc.Split('/')[-1]
+        if ($tag -and $tag -ne "latest") {
+            $Version = $tag
+        }
     }
 } catch {
-    # Fallback to default version
+    try {
+        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
+        if ($Release.tag_name) {
+            $Version = $Release.tag_name
+        }
+    } catch {}
 }
 
 $DownloadUrl = "https://github.com/$Repo/releases/download/$Version/tunnelx-$Version-windows-$Arch.zip"

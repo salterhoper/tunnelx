@@ -113,7 +113,7 @@ func parseLocalTarget(arg string) (string, error) {
 		if port < 1 || port > 65535 {
 			return "", fmt.Errorf("port %d is out of range", port)
 		}
-		return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), nil
+		return net.JoinHostPort("localhost", strconv.Itoa(port)), nil
 	}
 
 	// Accept a URL so pasting from a browser or dev-server banner works.
@@ -133,7 +133,7 @@ func parseLocalTarget(arg string) (string, error) {
 		return "", fmt.Errorf("could not read %q as a port or host:port address", arg)
 	}
 	if host == "" {
-		host = "127.0.0.1"
+		host = "localhost"
 	}
 	if _, err := strconv.Atoi(port); err != nil {
 		return "", fmt.Errorf("%q is not a valid port", port)

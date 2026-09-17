@@ -494,7 +494,13 @@ tunnelx http 192.168.1.100:8080
 tunnelx http 3000 -v
 ```
 
-#### 8. Log Out
+#### 8. Update TunnelX CLI
+Check for and install the latest release automatically:
+```bash
+tunnelx update
+```
+
+#### 9. Log Out
 ```bash
 tunnelx logout
 ```

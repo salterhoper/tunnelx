@@ -44,7 +44,15 @@ func rootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(httpCmd(), loginCmd(), logoutCmd(), configCmd(), versionCmd())
+	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		if cmd.Name() == "update" {
+			return
+		}
+		if newer := checkUpdateCached(cmd.Context(), version); newer != "" {
+			printUpdateBanner(cmd.ErrOrStderr(), version, newer)
+		}
+	}
+	root.AddCommand(httpCmd(), loginCmd(), logoutCmd(), configCmd(), versionCmd(), updateCmd())
 	return root
 }
 

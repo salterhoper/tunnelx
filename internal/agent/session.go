@@ -31,6 +31,10 @@ type session struct {
 	pendMu sync.Mutex
 	pend   map[string]chan *proto.Envelope
 
+	// preferredLoopback caches the working loopback representation
+	preferredMu       sync.RWMutex
+	preferredLoopback string
+
 	tunnelID string
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -59,6 +60,102 @@ func (a *Agent) hostFor(original string) string {
 	return original
 }
 
+// rewriteRequestHeaders rewrites Host, Origin, Referer, and forwarded headers
+// according to the configured host-header policy. This allows frameworks like Vite,
+// Webpack Dev Server, Next.js, and Astro to accept proxied requests and WebSocket (HMR)
+// connections without failing origin or host verification checks.
+func (s *session) rewriteRequestHeaders(req *http.Request) {
+	targetHost := s.agent.hostFor(req.Host)
+	if targetHost == req.Host {
+		return
+	}
+
+	req.Host = targetHost
+	req.Header.Set("Host", targetHost)
+
+	// Rewrite Origin if present (e.g. for Vite / Webpack WebSocket HMR and CSRF checks)
+	if origin := req.Header.Get("Origin"); origin != "" {
+		if u, err := url.Parse(origin); err == nil {
+			u.Host = targetHost
+			u.Scheme = "http"
+			req.Header.Set("Origin", u.String())
+		}
+	}
+
+	// Rewrite Referer if present
+	if referer := req.Header.Get("Referer"); referer != "" {
+		if u, err := url.Parse(referer); err == nil {
+			u.Host = targetHost
+			u.Scheme = "http"
+			req.Header.Set("Referer", u.String())
+		}
+	}
+
+	// Set X-Forwarded-Host to targetHost so dev servers inspecting it don't reject the host
+	if req.Header.Get("X-Forwarded-Host") != "" {
+		req.Header.Set("X-Forwarded-Host", targetHost)
+	}
+	if req.Header.Get("X-Forwarded-Proto") != "" {
+		req.Header.Set("X-Forwarded-Proto", "http")
+	}
+}
+
+// dialLocal connects to the target service.
+// For loopback targets (localhost, 127.0.0.1, [::1]), it automatically falls back
+// between loopback addresses so connections succeed whether the local dev server
+// bound to IPv4 127.0.0.1, IPv6 [::1], or named localhost.
+func (s *session) dialLocal() (net.Conn, error) {
+	addr := s.agent.cfg.LocalAddr
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return net.DialTimeout("tcp", addr, 10*time.Second)
+	}
+
+	isLoopback := host == "" || host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+	if !isLoopback {
+		return net.DialTimeout("tcp", addr, 10*time.Second)
+	}
+
+	s.preferredMu.RLock()
+	preferred := s.preferredLoopback
+	s.preferredMu.RUnlock()
+
+	candidates := make([]string, 0, 3)
+	if preferred != "" {
+		candidates = append(candidates, preferred)
+	}
+
+	var order []string
+	switch host {
+	case "localhost", "":
+		order = []string{net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
+	case "127.0.0.1":
+		order = []string{net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("localhost", port), net.JoinHostPort("::1", port)}
+	default:
+		order = []string{net.JoinHostPort("::1", port), net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port)}
+	}
+
+	for _, c := range order {
+		if c != preferred {
+			candidates = append(candidates, c)
+		}
+	}
+
+	var lastErr error
+	for _, cand := range candidates {
+		conn, err := net.DialTimeout("tcp", cand, 1500*time.Millisecond)
+		if err == nil {
+			s.preferredMu.Lock()
+			s.preferredLoopback = cand
+			s.preferredMu.Unlock()
+			return conn, nil
+		}
+		lastErr = err
+	}
+
+	return nil, fmt.Errorf("dial local %s: %w", addr, lastErr)
+}
+
 // forward relays one HTTP exchange to the local service.
 //
 // It speaks HTTP/1.1 over a raw TCP connection rather than going through
@@ -83,8 +180,11 @@ func (s *session) forward(stream net.Conn, br *bufio.Reader, hdr *proto.StreamHe
 		Proto:      req.Proto,
 		ReqHeader:  req.Header.Clone(),
 	}
-	req.Host = s.agent.hostFor(req.Host)
+	s.rewriteRequestHeaders(req)
 	ex.ReqHeader.Set("Host", req.Host)
+	if o := req.Header.Get("Origin"); o != "" {
+		ex.ReqHeader.Set("Origin", o)
+	}
 
 	fail := func(err error) error {
 		ex.Err = err.Error()
@@ -94,12 +194,12 @@ func (s *session) forward(stream net.Conn, br *bufio.Reader, hdr *proto.StreamHe
 		return err
 	}
 
-	local, err := net.DialTimeout("tcp", s.agent.cfg.LocalAddr, 10*time.Second)
+	local, err := s.dialLocal()
 	if err != nil {
 		// Closing the stream without a response makes the server render its
 		// branded "agent unreachable" page, which already tells the visitor to
 		// check that the local server is running.
-		return fail(fmt.Errorf("dial local %s: %w", s.agent.cfg.LocalAddr, err))
+		return fail(err)
 	}
 	defer local.Close()
 

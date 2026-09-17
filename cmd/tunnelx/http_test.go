@@ -13,17 +13,17 @@ func TestParseLocalTarget(t *testing.T) {
 		want  string
 		valid bool
 	}{
-		{"bare port", "3000", "127.0.0.1:3000", true},
-		{"low port", "80", "127.0.0.1:80", true},
-		{"max port", "65535", "127.0.0.1:65535", true},
+		{"bare port", "3000", "localhost:3000", true},
+		{"low port", "80", "localhost:80", true},
+		{"max port", "65535", "localhost:65535", true},
 		{"host and port", "localhost:8080", "localhost:8080", true},
 		{"ip and port", "127.0.0.1:5000", "127.0.0.1:5000", true},
 		{"other host", "192.168.1.10:3000", "192.168.1.10:3000", true},
 		{"url", "http://localhost:3000", "localhost:3000", true},
 		{"url with path", "http://127.0.0.1:5173/index.html", "127.0.0.1:5173", true},
 		{"url with query", "http://localhost:8000/?a=b", "localhost:8000", true},
-		{"empty host in pair", ":9000", "127.0.0.1:9000", true},
-		{"surrounding space", "  3000  ", "127.0.0.1:3000", true},
+		{"empty host in pair", ":9000", "localhost:9000", true},
+		{"surrounding space", "  3000  ", "localhost:3000", true},
 
 		{"empty", "", "", false},
 		{"port zero", "0", "", false},
