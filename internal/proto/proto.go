@@ -34,10 +34,18 @@ const (
 	TypeError         Type = "error"
 	TypePing          Type = "ping"
 	TypePong          Type = "pong"
+
+	// TypeConnect is sent instead of TypeAuth by a client that wants to reach
+	// a TCP tunnel (for example an SSH client using `tunnelx connect` as its
+	// ProxyCommand). After TypeConnected the stream becomes a raw byte pipe to
+	// the agent's local service.
+	TypeConnect   Type = "connect"
+	TypeConnected Type = "connected"
 )
 
-// Proto is the tunnelled protocol. Only ProtoHTTP is implemented in v1; the
-// field exists so raw TCP forwarding can be added without a wire break.
+// Proto is the tunnelled protocol. ProtoHTTP tunnels are served on the public
+// HTTPS data plane; ProtoTCP tunnels carry raw bytes (SSH, databases) and are
+// reached through the control port with TypeConnect.
 type Proto string
 
 const (
@@ -89,6 +97,22 @@ type TunnelCreated struct {
 	URL       string `json:"url"`
 }
 
+// Connect asks the server to splice this stream to a live TCP tunnel. Host is
+// either a bare label ("swift-otter") or a full hostname under the server's
+// domain ("swift-otter.tl.codesky.tech").
+type Connect struct {
+	Protocol string `json:"protocol"`
+	Host     string `json:"host"`
+	Version  string `json:"version,omitempty"`
+}
+
+// Connected is the successful reply to Connect. Everything after it on the
+// stream is raw tunnelled bytes.
+type Connected struct {
+	TunnelID  string `json:"tunnel_id"`
+	Subdomain string `json:"subdomain"`
+}
+
 // TunnelClose asks the server to tear down a tunnel.
 type TunnelClose struct {
 	ID string `json:"id"`
@@ -101,6 +125,7 @@ const (
 	CodeSubdomainInvalid = "subdomain_invalid"
 	CodeTunnelLimit      = "tunnel_limit"
 	CodeUnsupported      = "unsupported"
+	CodeTunnelNotFound   = "tunnel_not_found"
 	CodeInternal         = "internal"
 )
 
@@ -150,6 +175,10 @@ func NewConn(rw io.ReadWriter) *Conn {
 // Reader exposes the buffered reader so a caller can keep reading raw bytes
 // after the JSON prefix.
 func (c *Conn) Reader() *bufio.Reader { return c.r }
+
+// Writer exposes the underlying writer so a caller can switch the stream to raw
+// bytes once the JSON exchange is over.
+func (c *Conn) Writer() io.Writer { return c.w }
 
 // ReadEnvelope reads one message. It returns io.EOF when the peer closes.
 func (c *Conn) ReadEnvelope() (*Envelope, error) {

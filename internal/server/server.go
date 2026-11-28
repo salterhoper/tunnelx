@@ -158,6 +158,12 @@ func (s *Server) publicURL(label string) string {
 	return s.cfg.PublicScheme + "://" + host
 }
 
+// tcpURL is the advertised address of a TCP tunnel. The tcp:// scheme is only
+// descriptive: clients reach it with `tunnelx connect` over the control port.
+func (s *Server) tcpURL(label string) string {
+	return "tcp://" + label + "." + s.cfg.Domain
+}
+
 func (s *Server) publicBaseURL() string {
 	if s.cfg.PublicURL != "" {
 		return strings.TrimRight(s.cfg.PublicURL, "/")
@@ -284,7 +290,20 @@ func (s *Server) handleAgent(ctx context.Context, conn net.Conn) {
 	}
 	sess.log = s.log.With("session", sess.id, "remote", conn.RemoteAddr().String())
 
-	if err := s.authenticate(ctx, sess); err != nil {
+	env, err := sess.ctl.ReadEnvelope()
+	if err != nil {
+		mux.Close()
+		conn.Close()
+		return
+	}
+	// A client reaching a TCP tunnel (an SSH ProxyCommand, say) opens with
+	// connect instead of auth; its connection is spliced, not registered.
+	if env.Type == proto.TypeConnect {
+		s.handleConnect(ctx, sess, env)
+		return
+	}
+
+	if err := s.authenticate(ctx, sess, env); err != nil {
 		sess.log.Info("authentication rejected", "error", err)
 		mux.Close()
 		conn.Close()
@@ -309,11 +328,7 @@ func (s *Server) handleAgent(ctx context.Context, conn net.Conn) {
 
 // authenticate performs the auth handshake. On failure it tells the agent why
 // before the caller closes the connection, so the CLI can print a real message.
-func (s *Server) authenticate(ctx context.Context, sess *Session) error {
-	env, err := sess.ctl.ReadEnvelope()
-	if err != nil {
-		return fmt.Errorf("read auth: %w", err)
-	}
+func (s *Server) authenticate(ctx context.Context, sess *Session, env *proto.Envelope) error {
 	if env.Type != proto.TypeAuth {
 		return fmt.Errorf("expected %s, got %s", proto.TypeAuth, env.Type)
 	}
@@ -372,7 +387,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, ok := s.registry.Lookup(label)
-	if !ok {
+	if !ok || t.Proto == proto.ProtoTCP {
+		// A TCP tunnel shares the label namespace but is only reachable
+		// through `tunnelx connect`, never over HTTP.
 		s.writeErrorPage(w, r, http.StatusNotFound, pageTunnelNotFound)
 		return
 	}

@@ -130,7 +130,7 @@ func (s *session) serve(ctx context.Context) (connected bool, err error) {
 // createTunnel sends tunnel.create and waits for the reply.
 func (s *session) createTunnel(ctx context.Context) (*proto.TunnelCreated, error) {
 	req := &proto.TunnelCreate{
-		Proto:     proto.ProtoHTTP,
+		Proto:     s.agent.cfg.Proto,
 		Subdomain: s.agent.cfg.Subdomain,
 		LocalAddr: s.agent.cfg.LocalAddr,
 	}
@@ -251,7 +251,11 @@ func (s *session) handleStream(stream net.Conn) {
 		}
 		return
 	}
-	if err := s.forward(stream, br, hdr); err != nil && !isBenignClose(err) {
+	forward := s.forward
+	if s.agent.cfg.Proto == proto.ProtoTCP {
+		forward = s.forwardTCP
+	}
+	if err := forward(stream, br, hdr); err != nil && !isBenignClose(err) {
 		s.log.Debug("forward failed", "request", hdr.RequestID, "error", err)
 	}
 }

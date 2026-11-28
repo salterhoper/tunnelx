@@ -45,6 +45,11 @@ type Config struct {
 	// LocalAddr is the address requests are forwarded to, host:port.
 	LocalAddr string
 
+	// Proto selects the tunnel type. Empty means proto.ProtoHTTP. A
+	// proto.ProtoTCP tunnel forwards raw bytes (SSH, databases) and is reached
+	// with `tunnelx connect` rather than a browser.
+	Proto proto.Proto
+
 	// Subdomain requests a specific label; empty asks the server to pick.
 	Subdomain string
 
@@ -110,6 +115,12 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.LocalAddr == "" {
 		return nil, errors.New("agent: LocalAddr is required")
+	}
+	if cfg.Proto == "" {
+		cfg.Proto = proto.ProtoHTTP
+	}
+	if cfg.Proto != proto.ProtoHTTP && cfg.Proto != proto.ProtoTCP {
+		return nil, fmt.Errorf("agent: unsupported protocol %q", cfg.Proto)
 	}
 	if cfg.HostHeader == "" {
 		cfg.HostHeader = HostPreserve
@@ -244,31 +255,35 @@ func (a *Agent) runOnce(ctx context.Context, first bool) (connected bool, err er
 
 // dial opens the transport connection to the server.
 func (a *Agent) dial(ctx context.Context) (net.Conn, error) {
+	return dialServer(ctx, a.cfg.ServerAddr, a.cfg.TLSDisabled, a.cfg.Insecure, a.cfg.CACert)
+}
+
+// dialServer opens a TLS (or, for development, plaintext) connection to the
+// control endpoint. It is shared by tunnel agents and `tunnelx connect`.
+func dialServer(ctx context.Context, addr string, tlsDisabled, insecure bool, caCert string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	if a.cfg.TLSDisabled {
-		conn, err := d.DialContext(ctx, "tcp", a.cfg.ServerAddr)
+	if tlsDisabled {
+		conn, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			return nil, fmt.Errorf("dial %s: %w", a.cfg.ServerAddr, err)
+			return nil, fmt.Errorf("dial %s: %w", addr, err)
 		}
 		return conn, nil
 	}
 
-	host, _, err := net.SplitHostPort(a.cfg.ServerAddr)
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		host = a.cfg.ServerAddr
+		host = addr
 	}
 	td := &tls.Dialer{
 		NetDialer: d,
 		Config: &tls.Config{
 			ServerName:         host,
-			InsecureSkipVerify: a.cfg.Insecure,
+			InsecureSkipVerify: insecure,
 			MinVersion:         tls.VersionTLS12,
 		},
 	}
-	
-	if a.cfg.CACert != "" {
-		b, err := os.ReadFile(a.cfg.CACert)
-		if err == nil {
+	if caCert != "" {
+		if b, err := os.ReadFile(caCert); err == nil {
 			pool, _ := x509.SystemCertPool()
 			if pool == nil {
 				pool = x509.NewCertPool()
@@ -277,9 +292,9 @@ func (a *Agent) dial(ctx context.Context) (net.Conn, error) {
 			td.Config.RootCAs = pool
 		}
 	}
-	conn, err := td.DialContext(ctx, "tcp", a.cfg.ServerAddr)
+	conn, err := td.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", a.cfg.ServerAddr, err)
+		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
 	return conn, nil
 }

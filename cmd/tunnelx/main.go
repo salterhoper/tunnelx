@@ -37,7 +37,7 @@ func main() {
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "tunnelx",
-		Short: "Expose a local port at a public HTTPS URL",
+		Short: "Expose a local port at a public HTTPS URL, or share SSH and other TCP services",
 		Long: "tunnelx forwards traffic from a public HTTPS URL to a service running\n" +
 			"on your machine, so you can test webhooks, share work in progress, and\n" +
 			"debug on real devices without deploying.",
@@ -45,14 +45,16 @@ func rootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
-		if cmd.Name() == "update" {
+		// connect runs as an SSH ProxyCommand on every connection, where an
+		// update check would only add latency before the session starts.
+		if cmd.Name() == "update" || cmd.Name() == "connect" {
 			return
 		}
 		if newer := checkUpdateCached(cmd.Context(), version); newer != "" {
 			printUpdateBanner(cmd.ErrOrStderr(), version, newer)
 		}
 	}
-	root.AddCommand(httpCmd(), loginCmd(), logoutCmd(), configCmd(), versionCmd(), updateCmd())
+	root.AddCommand(httpCmd(), tcpCmd(), sshCmd(), connectCmd(), loginCmd(), logoutCmd(), configCmd(), versionCmd(), updateCmd())
 	return root
 }
 

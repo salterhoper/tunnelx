@@ -31,6 +31,7 @@ Forwarding  https://brave-otter-7f3a.tl.codesky.tech → http://localhost:3000
 - **Instant Public HTTPS Tunnels** — Expose `localhost` servers for testing webhooks, mobile APIs, OAuth callbacks, and sharing work.
 - **Built-in Developer Web Portal** — Self-service web dashboard running at your apex domain with GitHub OAuth or email authentication.
 - **Automatic Wildcard TLS** — Native Let's Encrypt certificates via ACME DNS-01 (Cloudflare), or custom static certs.
+- **SSH & TCP Tunnels** — Share SSH, databases, or any TCP service with `tunnelx tcp 22`; connect with `tunnelx ssh user@name`. No extra ports to open.
 - **Full WebSocket & SSE Support** — HTTP/1.1 connection upgrades and streaming protocols are spliced transparently.
 - **Multi-Tenant & Self-Service** — User accounts, authtoken generation/revocation, concurrent tunnel limits, and subdomain reservations.
 - **Reserved Subdomains** — Lock in permanent subdomains (e.g., `https://myapp.yourdomain.com`) tied to your account.
@@ -82,6 +83,42 @@ tunnelx http 5173 --host-header rewrite
 # Forward to a reserved subdomain
 tunnelx http 3000 --subdomain myapp
 ```
+
+### 3. Share SSH (or any TCP service)
+
+On the machine you want to reach:
+
+```bash
+tunnelx tcp 22 --subdomain my-laptop
+```
+
+From anywhere else (with tunnelx installed and logged in):
+
+```bash
+tunnelx ssh user@my-laptop
+```
+
+`tunnelx ssh` runs your normal `ssh` with tunnelx as the ProxyCommand, so all
+ssh options (`-i`, `-L`, remote commands) work, and so do `scp`, `rsync` and
+VS Code Remote-SSH. For a permanent setup, add this to `~/.ssh/config` and use
+plain `ssh user@my-laptop.<YOUR_DOMAIN>`:
+
+```
+Host *.<YOUR_DOMAIN>
+    ProxyCommand tunnelx connect %h
+```
+
+For other TCP services, open a local port that forwards through the tunnel:
+
+```bash
+tunnelx tcp 5432 --subdomain my-db             # on the database machine
+tunnelx connect my-db --listen 127.0.0.1:5432  # on your machine, then point your client at it
+```
+
+TCP tunnels travel over the server's TLS control port (7835), so they need no
+extra firewall rules. They are reachable by anyone who knows the name, like an
+HTTP tunnel, so rely on the service's own authentication (SSH keys, database
+passwords).
 
 ---
 
@@ -179,6 +216,9 @@ For complete instructions, step-by-step guides, and bare-metal deployment, see *
 | `tunnelx http <target>` | Expose local port or host:port | `tunnelx http 3000` |
 | `--subdomain <name>` | Request a specific or reserved subdomain | `tunnelx http 3000 --subdomain myapp` |
 | `--host-header <mode>` | `preserve`, `rewrite`, or custom host header | `tunnelx http 5173 --host-header rewrite` |
+| `tunnelx tcp <target>` | Expose a local TCP service (SSH, databases) | `tunnelx tcp 22 --subdomain my-laptop` |
+| `tunnelx ssh [user@]<name>` | SSH into a machine shared with `tunnelx tcp 22` | `tunnelx ssh ubuntu@my-laptop` |
+| `tunnelx connect <name>` | Reach a TCP tunnel on stdin/stdout (ProxyCommand) or `--listen <port>` | `tunnelx connect my-db --listen 5432` |
 | `tunnelx login <token>` | Save authentication token and server | `tunnelx login tx_... --server domain:7835` |
 | `tunnelx logout` | Clear saved credentials | `tunnelx logout` |
 | `tunnelx config check` | Inspect current client configuration | `tunnelx config check` |

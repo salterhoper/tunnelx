@@ -168,9 +168,9 @@ func (s *Session) handleTunnelCreate(ctx context.Context, env *proto.Envelope) e
 	if req.Proto == "" {
 		req.Proto = proto.ProtoHTTP
 	}
-	if req.Proto != proto.ProtoHTTP {
+	if req.Proto != proto.ProtoHTTP && req.Proto != proto.ProtoTCP {
 		return s.writeError(env.ID, proto.CodeUnsupported,
-			fmt.Sprintf("protocol %q is not supported yet; only http is available", req.Proto))
+			fmt.Sprintf("protocol %q is not supported; use http or tcp", req.Proto))
 	}
 
 	if max := s.srv.cfg.MaxTunnelsPerAccount; max > 0 && s.srv.registry.CountFor(s.accountID) >= max {
@@ -203,7 +203,11 @@ func (s *Session) handleTunnelCreate(ctx context.Context, env *proto.Envelope) e
 		}
 	}
 
-	t.URL = s.srv.publicURL(t.Label)
+	if t.Proto == proto.ProtoTCP {
+		t.URL = s.srv.tcpURL(t.Label)
+	} else {
+		t.URL = s.srv.publicURL(t.Label)
+	}
 
 	s.mu.Lock()
 	if s.tunnels == nil { // session closed while we were registering
