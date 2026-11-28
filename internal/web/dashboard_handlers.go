@@ -149,7 +149,7 @@ if [ ! -w "$INSTALL_DIR" ]; then
   mkdir -p "$INSTALL_DIR"
 fi
 
-REPO="Sirtheprogrammer/tunnel"
+REPO="salterhoper/tunnelx"
 
 # Resolve the latest release tag via the GitHub redirect instead of the
 # api.github.com JSON endpoint, which is capped at 60 unauthenticated
@@ -194,7 +194,7 @@ fi
 func (h *Handler) handleInstallPS1(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	script := `$ErrorActionPreference = 'Stop'
-$Repo = "Sirtheprogrammer/tunnel"
+$Repo = "salterhoper/tunnelx"
 $BinaryName = "tunnelx.exe"
 $Arch = "amd64"
 if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { $Arch = "arm64" }

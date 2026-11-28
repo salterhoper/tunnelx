@@ -4,7 +4,7 @@
 
 set -e
 
-REPO="Sirtheprogrammer/tunnel"
+REPO="salterhoper/tunnelx"
 BINARY_NAME="tunnelx"
 
 # 1. Detect OS

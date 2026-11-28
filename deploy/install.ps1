@@ -3,7 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$Repo = "Sirtheprogrammer/tunnel"
+$Repo = "salterhoper/tunnelx"
 $BinaryName = "tunnelx.exe"
 
 # 1. Detect Architecture

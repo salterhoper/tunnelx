@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	repoOwner      = "Sirtheprogrammer"
-	repoName       = "tunnel"
+	repoOwner      = "salterhoper"
+	repoName       = "tunnelx"
 	updateCheckTTL = 6 * time.Hour
 )
 

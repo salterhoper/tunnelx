@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	githubRepoAPIURL    = "https://api.github.com/repos/Sirtheprogrammer/tunnel"
+	githubRepoAPIURL    = "https://api.github.com/repos/salterhoper/tunnelx"
 	githubStarsCacheTTL = 10 * time.Minute
 )
 

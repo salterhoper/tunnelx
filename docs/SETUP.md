@@ -176,7 +176,7 @@ Public Request → VPS Port 443 → Nginx Stream (SNI Inspection) → tunnelxd C
 SSH into your server:
 
 ```bash
-git clone https://github.com/Sirtheprogrammer/tunnel.git ~/tunnel
+git clone https://github.com/salterhoper/tunnelx.git ~/tunnel
 cd ~/tunnel
 
 # Copy the example environment file

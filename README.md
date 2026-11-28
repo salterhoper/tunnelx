@@ -205,7 +205,7 @@ For complete instructions, step-by-step guides, and bare-metal deployment, see *
 
 ```bash
 # Clone the repository
-git clone https://github.com/Sirtheprogrammer/tunnel.git
+git clone https://github.com/salterhoper/tunnelx.git
 cd tunnel
 
 # Build binaries (pure Go, CGO_ENABLED=0)
