@@ -54,6 +54,11 @@ VOLUME ["/var/lib/tunnelx"]
 EXPOSE 8080 8443 7835
 
 USER nonroot:nonroot
+
+# No shell in this image, so the health probe is the binary itself. Override
+# --server-name / --url in compose to match your deployment.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["/usr/local/bin/tunnelxd", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/tunnelxd"]
 
 # A runnable default so `docker run tunnelxd:latest` shows something sensible;

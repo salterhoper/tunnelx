@@ -26,7 +26,7 @@ func main() {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(serveCmd(), versionCmd(), usersCmd(), tokensCmd(), reserveCmd())
+	root.AddCommand(serveCmd(), versionCmd(), usersCmd(), tokensCmd(), reserveCmd(), healthcheckCmd())
 
 	if err := root.ExecuteContext(ctx); err != nil {
 		if !errors.Is(err, context.Canceled) {

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"tunnel/internal/agent"
+	_ "tunnel/internal/netfix" // DNS/CA fallback for Termux and other minimal systems
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".
