@@ -127,23 +127,39 @@ func withPort(s string) string {
 	return net.JoinHostPort(s, "53")
 }
 
-// fixCACerts points Go at Termux's CA bundle when no standard bundle exists,
-// so TLS verification works too once DNS does.
+// standardCABundles are the files Go's Linux loader looks for. If any exists
+// the platform is set up normally and nothing needs fixing.
+var standardCABundles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/ca-bundle.pem",
+	"/etc/pki/tls/cacert.pem",
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+	"/etc/ssl/cert.pem",
+}
+
+// androidCADirs hold Android's system trust store. Go's linux/arm64 build
+// does not look here, so a static binary run under Termux sees no roots.
+// The APEX path is where Android 14+ keeps the updatable store.
+var androidCADirs = []string{
+	"/apex/com.android.conscrypt/cacerts",
+	"/system/etc/security/cacerts",
+}
+
+// fixCACerts points Go at the CA roots that exist on Termux/Android when the
+// standard Linux bundle is missing. Go reads SSL_CERT_FILE and SSL_CERT_DIR
+// lazily, on first TLS verification, so setting them here (from init) works.
+// If nothing is found, the embedded Mozilla roots (see fallback.go) are used.
 func fixCACerts() {
 	if os.Getenv("SSL_CERT_FILE") != "" || os.Getenv("SSL_CERT_DIR") != "" {
 		return
 	}
-	for _, p := range []string{
-		"/etc/ssl/certs/ca-certificates.crt",
-		"/etc/pki/tls/certs/ca-bundle.crt",
-		"/etc/ssl/ca-bundle.pem",
-		"/etc/ssl/cert.pem",
-		"/system/etc/security/cacerts",
-	} {
+	for _, p := range standardCABundles {
 		if _, err := os.Stat(p); err == nil {
 			return
 		}
 	}
+
 	var prefixes []string
 	if p := os.Getenv("PREFIX"); p != "" {
 		prefixes = append(prefixes, p)
@@ -152,7 +168,17 @@ func fixCACerts() {
 		bundle := filepath.Join(p, "etc", "tls", "cert.pem")
 		if _, err := os.Stat(bundle); err == nil {
 			os.Setenv("SSL_CERT_FILE", bundle)
-			return
+			break
 		}
+	}
+
+	var dirs []string
+	for _, d := range androidCADirs {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) > 0 {
+		os.Setenv("SSL_CERT_DIR", strings.Join(dirs, ":"))
 	}
 }
